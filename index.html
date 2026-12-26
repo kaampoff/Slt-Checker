@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Slt Checker — проверка игрока Rust по SteamID</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <div class="logo">SLT <span>CHECKER</span></div>
+      <div class="status-pills" id="statusPills"></div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1>Проверь игрока Rust по <em>SteamID</em></h1>
+      <p class="sub">Баны Steam, часы в игре, инвентарь, онлайн на сервере и активность по часам — в одном отчёте. Вставь SteamID64, ссылку на профиль или ник.</p>
+      <form id="searchForm" class="search">
+        <input id="searchInput" type="text" placeholder="76561198040070553 · steamcommunity.com/id/nick · ник" autocomplete="off" spellcheck="false">
+        <button type="submit" id="searchBtn">Проверить</button>
+      </form>
+      <div class="hint" id="searchHint">Например: <code>76561198040070553</code></div>
+      <div class="recent" id="recentBlock"></div>
+    </section>
+
+    <section id="report" class="report hidden"></section>
+  </main>
+
+  <footer class="wrap footer">
+    <p>Данные из открытых источников: Steam Web API, Steam Community, BattleMetrics. Отчёт носит справочный характер и не является доказательством нарушений.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

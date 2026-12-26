@@ -556,7 +556,7 @@ def bm_fetch_player(steamid):
 def bm_request(method, path, params=None, body=None, timeout=20):
     token = CONFIG.get("battlemetrics_token", "")
     if not token:
-        return None, "BattleMetrics не подключён: впиши battlemetrics_token в rust-site/config.json"
+        return None, "BattleMetrics не подключён: впиши battlemetrics_token в config.json"
     url = "https://api.battlemetrics.com" + path
     if params:
         url += "?" + urllib.parse.urlencode(params, doseq=True)
@@ -776,6 +776,7 @@ def presence_from_player(p):
         "in_rust": in_rust,
         "server_addr": addr if in_rust else None,
         "server_name": None,
+        "server_game_addr": None,
         "server_players": None,
         "server_max": None,
     }
@@ -783,6 +784,7 @@ def presence_from_player(p):
         srv = resolve_presence_server(addr)
         if srv:
             out["server_name"] = srv.get("name")
+            out["server_game_addr"] = srv.get("addr")
             out["server_players"] = srv.get("players")
             out["server_max"] = srv.get("max_players")
     return out
@@ -943,8 +945,31 @@ class Handler(SimpleHTTPRequestHandler):
                     rows = conn.execute(
                         "SELECT steamid, MAX(ts) AS last_ts, COUNT(*) AS checks FROM observations WHERE source='browser' GROUP BY steamid ORDER BY last_ts DESC LIMIT 12"
                     ).fetchall()
+                ids = [r["steamid"] for r in rows]
+                names = {}
+                if ids:
+                    try:
+                        status, data = steam_api(
+                            "ISteamUser/GetPlayerSummaries/v2/",
+                            {"steamids": ",".join(ids)},
+                            use_cache=300,
+                        )
+                        for p in ((data or {}).get("response") or {}).get("players") or []:
+                            names[str(p.get("steamid"))] = p.get("personaname")
+                    except Exception:
+                        pass
                 return self._send_json(
-                    {"recent": [{"steamid": r["steamid"], "last_ts": r["last_ts"], "checks": r["checks"]} for r in rows]}
+                    {
+                        "recent": [
+                            {
+                                "steamid": r["steamid"],
+                                "name": names.get(r["steamid"]),
+                                "last_ts": r["last_ts"],
+                                "checks": r["checks"],
+                            }
+                            for r in rows
+                        ]
+                    }
                 )
         except Exception as e:
             return self._send_json({"error": f"Ошибка сервера: {e}"}, 500)

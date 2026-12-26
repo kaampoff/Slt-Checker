@@ -1,16 +1,25 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-theme="green">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Slt Checker — проверка игрока Rust по SteamID</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap&amp;subset=cyrillic,latin" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="topbar">
     <div class="wrap topbar-inner">
-      <div class="logo">SLT <span>CHECKER</span></div>
-      <div class="status-pills" id="statusPills"></div>
+      <div class="topbar-left" aria-hidden="true"></div>
+      <a class="logo" href="/">SLT <span>CHECKER</span></a>
+      <div class="topbar-right">
+        <button id="themeBtn" class="theme-btn" type="button" title="Сменить оттенок">
+          <span class="theme-swatch" aria-hidden="true"></span>
+          <span id="themeName">Зелёный</span>
+        </button>
+      </div>
     </div>
   </header>
 
@@ -24,13 +33,14 @@
       </form>
       <div class="hint" id="searchHint">Например: <code>76561198040070553</code></div>
       <div class="recent" id="recentBlock"></div>
+      <div class="favs" id="favBlock"></div>
     </section>
 
     <section id="report" class="report hidden"></section>
   </main>
 
   <footer class="wrap footer">
-    <p>Данные из открытых источников: Steam Web API, Steam Community, BattleMetrics. Отчёт носит справочный характер и не является доказательством нарушений.</p>
+    <p>Данные из открытых источников: Steam Web API, Steam Community. Отчёт носит справочный характер и не является доказательством нарушений.</p>
   </footer>
 
   <script src="app.js"></script>

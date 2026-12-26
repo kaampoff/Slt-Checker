@@ -23,21 +23,92 @@ function setHint(msg, isErr = false) {
 
 function toastOnSearchError(msg) { setHint(msg, true); }
 
-// ----------------------------------------------------------- status/recent
-async function loadStatus() {
-  const s = await fetchJSON("/api/status").catch(() => ({}));
-  $("#statusPills").innerHTML = `
-    <span class="pill ${s.steam_key ? "on" : ""}">${s.steam_key ? "●" : "○"} Steam API</span>
-    <span class="pill ${s.battlemetrics ? "on" : ""}">${s.battlemetrics ? "●" : "○"} BattleMetrics</span>
-    <span class="pill">опрос каждые ${s.poll_seconds ?? 60}с</span>`;
+// ------------------------------------------------------------- темы
+const THEMES = [
+  { id: "green", name: "Зелёный" },
+  { id: "amber", name: "Янтарный" },
+  { id: "red", name: "Красный" },
+  { id: "blue", name: "Синий" },
+  { id: "teal", name: "Бирюзовый" },
+];
+const THEME_KEY = "slt-theme";
+
+function applyTheme(id) {
+  const t = THEMES.find((x) => x.id === id) || THEMES[0];
+  document.documentElement.setAttribute("data-theme", t.id);
+  try { localStorage.setItem(THEME_KEY, t.id); } catch {}
+  const n = $("#themeName");
+  if (n) n.textContent = t.name;
 }
 
+function initTheme() {
+  let saved = null;
+  try { saved = localStorage.getItem(THEME_KEY); } catch {}
+  applyTheme(saved || THEMES[0].id);
+  $("#themeBtn")?.addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme") || THEMES[0].id;
+    const i = THEMES.findIndex((t) => t.id === cur);
+    applyTheme(THEMES[(i + 1) % THEMES.length].id);
+  });
+}
+
+// ------------------------------------------------------------- избранное
+const FAV_KEY = "slt-favorites";
+
+function getFavs() {
+  try {
+    const v = JSON.parse(localStorage.getItem(FAV_KEY) || "[]");
+    return Array.isArray(v) ? v.filter((f) => f && f.steamid) : [];
+  } catch { return []; }
+}
+function saveFavs(list) { try { localStorage.setItem(FAV_KEY, JSON.stringify(list)); } catch {} }
+function isFav(sid) { return getFavs().some((f) => f.steamid === sid); }
+
+function renderFavs() {
+  const box = $("#favBlock");
+  if (!box) return;
+  const favs = getFavs();
+  if (!favs.length) { box.innerHTML = ""; return; }
+  box.innerHTML = `<span class="lbl">Избранное</span>` + favs.map((f) =>
+    `<span class="fav-chip"><button class="fav-open" data-sid="${esc(f.steamid)}" title="${esc(f.steamid)}">${esc(f.name || f.steamid)}</button><button class="fav-del" data-sid="${esc(f.steamid)}" title="Убрать из избранного">×</button></span>`
+  ).join("");
+  box.querySelectorAll(".fav-open").forEach((b) => b.addEventListener("click", () => {
+    $("#searchInput").value = b.dataset.sid;
+    searchCurrent();
+  }));
+  box.querySelectorAll(".fav-del").forEach((b) => b.addEventListener("click", () => {
+    saveFavs(getFavs().filter((f) => f.steamid !== b.dataset.sid));
+    renderFavs();
+    refreshFavButton();
+  }));
+}
+
+function toggleFavorite() {
+  if (!state.steamid) return;
+  const favs = getFavs();
+  const i = favs.findIndex((f) => f.steamid === state.steamid);
+  if (i >= 0) favs.splice(i, 1);
+  else favs.unshift({ steamid: state.steamid, name: state.persona || "" });
+  saveFavs(favs);
+  renderFavs();
+  refreshFavButton();
+}
+
+function refreshFavButton() {
+  const b = $("#favBtn");
+  if (!b) return;
+  const on = !!state.steamid && isFav(state.steamid);
+  b.textContent = on ? "★ В избранном" : "☆ В избранное";
+  b.classList.toggle("active-fav", on);
+}
+
+// ----------------------------------------------------------- recent
 async function loadRecent() {
   const d = await fetchJSON("/api/recent").catch(() => ({}));
   const box = $("#recentBlock");
   if (!d.recent || !d.recent.length) { box.innerHTML = ""; return; }
-  box.innerHTML = `<span class="lbl">Недавние:</span>` + d.recent.map((r) =>
-    `<button data-sid="${esc(r.steamid)}">${esc(r.steamid)}</button>`
+  box.innerHTML = d.recent.map((r) =>
+    `<button data-sid="${esc(r.steamid)}" title="${esc(r.steamid)}">${esc(r.name || r.steamid)}</button>`
   ).join("");
   box.querySelectorAll("button").forEach((b) =>
     b.addEventListener("click", () => { $("#searchInput").value = b.dataset.sid; searchCurrent(); })
@@ -53,8 +124,8 @@ function presenceBlock(pr) {
     return `
       <div class="kv"><span class="k">Статус</span><span class="v"><span class="dot ok"></span>Играет в Rust</span></div>
       <div class="kv"><span class="k">Сервер</span><span class="v">${esc(pr.server_name || "имя сервера не найдено в Steam")}</span></div>
-      ${pr.server_addr ? `<div class="kv"><span class="k">Адрес</span><span class="v">${esc(pr.server_addr)}</span></div>` : ""}
-      ${pr.server_players != null ? `<div class="kv"><span class="k">Игроков на сервере</span><span class="v">${pr.server_players}${pr.server_max ? " / " + pr.server_max : ""}</span></div>` : ""}
+      ${pr.server_addr ? `<div class="kv"><span class="k">Адрес</span><span class="v mono num">${esc(pr.server_addr)}</span></div>` : ""}
+      ${pr.server_players != null ? `<div class="kv"><span class="k">Игроков на сервере</span><span class="v num">${pr.server_players}${pr.server_max ? " / " + pr.server_max : ""}</span></div>` : ""}
       <div class="note">Данные из Steam (у игрока должны быть открыты игровые данные профиля).</div>`;
   }
   if (pr.in_game) {
@@ -143,7 +214,7 @@ function achievementsBlock(ach, err) {
   if (err || !ach) return `<div class="note warn">${esc(err || "Достижения недоступны")}</div>`;
   const recent = (ach.recent || []).map((a) => `<li><b>${esc(a.name)}</b> — ${esc(a.unlocked)}</li>`).join("");
   return `
-    <div class="kv"><span class="k">Заработано</span><span class="v" style="color:var(--accent2)">${ach.earned}</span></div>
+    <div class="kv"><span class="k">Заработано</span><span class="v num" style="color:var(--accent-2)">${ach.earned}</span></div>
     <div class="kv"><span class="k">Всего</span><span class="v">${ach.total}</span></div>
     <div class="kv"><span class="k">Прогресс</span><span class="v">${ach.total ? Math.round((ach.earned / ach.total) * 100) : 0}%</span></div>
     ${recent ? `<ul class="ach-list" style="margin-top:10px">${recent}</ul>` : ""}`;
@@ -154,20 +225,22 @@ function profileBlock(p) {
   const avatarUrl = s.avatar || `https://avatars.steamstatic.com/pavatars/${state.steamid}.jpg`;
   const name = s.personaname || "—";
   const created = s.created_str ? `с ${s.created_str}` : (s.created ? fmtDate(s.created) : "");
+  const fav = isFav(state.steamid);
   return `
     <img class="avatar" src="${esc(avatarUrl)}" alt="" onerror="this.style.display='none'">
     <div class="who">
       <div class="name">${esc(name)}</div>
       <div class="meta">
-        SteamID64: <b>${esc(state.steamid)}</b><br>
-        ${created ? `Создан аккаунт: <b>${esc(created)}</b><br>` : ""}
-        ${s.profile_url ? `<a class="btn" href="${esc(s.profile_url)}" target="_blank" rel="noopener" style="margin-top:6px">Открыть в Steam ↗</a>` : ""}
+        SteamID64: <b class="mono num">${esc(state.steamid)}</b><br>
+        ${created ? `Создан аккаунт: <b class="num">${esc(created)}</b><br>` : ""}
+        ${s.profile_url ? `<a class="btn" href="${esc(s.profile_url)}" target="_blank" rel="noopener" style="margin-top:8px">Открыть в Steam</a>` : ""}
       </div>
     </div>
     <div class="actions">
-      <button class="btn" id="copyBtn" title="Скопировать SteamID64">⧉ Копировать ID</button>
-      <button class="btn primary" id="trackBtn">${state.tracked ? "■ Остановить следить" : "▶ Следить"}</button>
-      <button class="btn" id="exportBtn">⬇ Экспорт</button>
+      <button class="btn${fav ? " active-fav" : ""}" id="favBtn">${fav ? "★ В избранном" : "☆ В избранное"}</button>
+      <button class="btn" id="copyBtn" title="Скопировать SteamID64">Копировать ID</button>
+      <button class="btn primary" id="trackBtn">${state.tracked ? "Остановить следить" : "Следить"}</button>
+      <button class="btn" id="exportBtn">Экспорт</button>
     </div>`;
 }
 
@@ -176,29 +249,39 @@ function fullReport(p, inv, ach, act) {
     <section class="card profile">${profileBlock(p)}</section>
     <section class="card ban-card"><h3>Баны Steam</h3>${bansBlock(p.bans, p.errors?.find((e) => e.includes("Баны")))}</section>
     <section class="card hours-card"><h3>Часы в Rust</h3>
-      <div class="big">${p.hours_rust != null ? p.hours_rust.toLocaleString("ru-RU") : "—"}<small>ч</small></div>
+      <div class="big mono num">${p.hours_rust != null ? p.hours_rust.toLocaleString("ru-RU") : "—"}<small>ч</small></div>
       <div class="note ${p.hours_rust == null ? "warn" : ""}">${p.hours_rust != null ? esc(p.hours_source ? "Источник: " + p.hours_source : "") : "Не удалось получить часы (нужен бесплатный Steam API key)"}</div>
     </section>
     <section class="card bm-card"><h3>Сейчас в Rust</h3>${presenceBlock(p.presence)}</section>
     <section class="card act-card"><h3>Активность по часам</h3>${activityBlock(act)}</section>
     <section class="card inv-card"><h3>Инвентарь${inv?.inventory?.note ? " (частично)" : ""}</h3>${inventoryBlock(inv?.inventory, inv?.error)}</section>
     <section class="card ach-card"><h3>Достижения Rust</h3>${achievementsBlock(ach?.achievements, ach?.error)}</section>
-    <section class="card hist-card"><h3>История за всё время (BattleMetrics)</h3><div id="histBox" class="hist-box"><div class="note">Загружаю историю…</div></div></section>`;
+    <section class="card hist-card"><h3>История серверов</h3><div id="histBox" class="hist-box"><div class="note">Загружаю…</div></div></section>`;
   if (p.errors?.length) {
-    return `<div class="note bad" style="margin-bottom:10px">⚠ ${p.errors.map(esc).join(" · ")}</div><div class="grid">${dem}</div>`;
+    return `<div class="note bad" style="margin-bottom:16px">Ошибки: ${p.errors.map(esc).join(" · ")}</div><div class="grid">${dem}</div>`;
   }
   return `<div class="grid">${dem}</div>`;
 }
 
 function render(p, inv, ach, act) {
+  state.persona = (p.summary && p.summary.personaname) || "";
   $("#report").innerHTML = fullReport(p, inv, ach, act);
   $("#report").classList.remove("hidden");
   $("#copyBtn")?.addEventListener("click", () => {
     navigator.clipboard?.writeText(state.steamid).then(
-      () => { $("#copyBtn").textContent = "✓ Скопировано"; setTimeout(() => { const b = $("#copyBtn"); if (b) b.textContent = "⧉ Копировать ID"; }, 1400); },
+      () => {
+        const b = $("#copyBtn");
+        if (b) b.textContent = "Скопировано";
+        setTimeout(() => { const b2 = $("#copyBtn"); if (b2) b2.textContent = "Копировать ID"; }, 1400);
+      },
       () => {}
     );
   });
+  $("#favBtn")?.addEventListener("click", toggleFavorite);
+  refreshFavButton();
+  const favs = getFavs();
+  const fi = favs.findIndex((f) => f.steamid === state.steamid);
+  if (fi >= 0 && !favs[fi].name && state.persona) { favs[fi].name = state.persona; saveFavs(favs); renderFavs(); }
   $("#trackBtn")?.addEventListener("click", toggleTrack);
   $("#exportBtn")?.addEventListener("click", () => exportReport(p, inv, ach, act));
   state.invItems = inv?.inventory?.items?.length ? inv.inventory.items : null;
@@ -212,48 +295,20 @@ function render(p, inv, ach, act) {
 const fmtIso = (iso) => (iso ? new Date(iso).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) : "—");
 const fmtDur = (sec) => (sec >= 3600 ? (sec / 3600).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + " ч" : Math.round(sec / 60) + " мин");
 
-async function loadHistory() {
+function loadHistory() {
   const box = $("#histBox");
   if (!box) return;
-  const r = await fetchJSON(`/api/history?steamid=${encodeURIComponent(state.steamid)}`).catch((e) => ({ available: false, error: e.message }));
-  if (!r.available) {
-    box.innerHTML = `<div class="note warn">${esc(r.error || "История недоступна")}</div>
-      <div class="note">История за всё время берётся из BattleMetrics: серверы, на которых играл игрок, время на каждом и сессии. Чтобы включить — впиши токен <code>battlemetrics_token</code> в <code>rust-site/config.json</code> (API BattleMetrics требует действующий тариф). Пока копится своя история по кнопке «Следить».</div>`;
-    return;
-  }
-  const servers = r.servers || [];
-  const sessions = r.sessions || [];
-  const bins = new Array(24).fill(0);
-  for (const s of sessions) {
-    if (!s.start) continue;
-    let t = Date.parse(s.start) / 1000;
-    const stop = s.stop ? Date.parse(s.stop) / 1000 : Date.now() / 1000;
-    if (!(stop > t)) continue;
-    const end = Math.min(stop, t + 3 * 86400);
-    while (t < end) {
-      const d = new Date(t * 1000);
-      const h = d.getHours();
-      const next = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h + 1, 0, 0).getTime() / 1000;
-      const slice = Math.min(end, next) - t;
-      bins[h] += slice / 60;
-      t = Math.min(end, next);
-    }
-  }
-  const max = Math.max(1, ...bins);
-  const bars = bins.map((v, h) => `<div class="bar ${v === max && v > 0 ? "hot" : ""}" title="${h}:00 — ${Math.round(v)} мин"><i style="height:${Math.max(2, (v / max) * 100)}%"></i></div>`).join("");
-  const axis = bins.map((_, h) => `<span>${h % 3 === 0 ? h : ""}</span>`).join("");
-  const srvRows = servers.slice(0, 8).map((s) => `<div class="kv"><span class="k">${esc(s.name)}${s.online ? ' <span class="dot ok" style="margin-left:4px"></span>' : ""}</span><span class="v">${fmtDur(s.time_played)}<small style="color:var(--muted);font-weight:400"> · с ${fmtIso(s.first_seen)}</small></span></div>`).join("");
-  const sessRows = sessions.slice(-12).reverse().map((s) => `<div class="kv"><span class="k">${esc(s.server || "—")}</span><span class="v">${fmtIso(s.start)} → ${s.stop ? fmtIso(s.stop) : "сейчас"}</span></div>`).join("");
+  const sid = encodeURIComponent(state.steamid || "");
+  const links = [
+    { name: "RustStats — часы и K/D", href: `https://ruststats.cc/profile/${sid}` },
+    { name: "RustRadar — баны и часы", href: `https://rustradar.gg/players/${sid}` },
+    { name: "RustRecon — серверы и активность", href: `https://rustrecon.ru/ru/profiles/${sid}` },
+    { name: "RustBans — проверить", href: "https://rustbans.ru/rust-player-stats" },
+    { name: "RustWho — поиск игрока", href: "https://www.rustwho.com/ru/rust-player-search" },
+  ];
   box.innerHTML = `
-    <div class="kv"><span class="k">Серверов за всё время</span><span class="v">${servers.length}</span></div>
-    <div class="kv"><span class="k">Наиграно на серверах</span><span class="v">${fmtDur(r.total_seconds || 0)}</span></div>
-    <div class="kv"><span class="k">Первый заход</span><span class="v">${fmtIso(r.first_seen)}</span></div>
-    <div class="kv"><span class="k">Последний заход</span><span class="v">${fmtIso(r.last_seen)}</span></div>
-    <div class="chart">${bars}</div>
-    <div class="axis">${axis}</div>
-    <div class="note">Активность по часам за всё время (по ${sessions.length} сессиям из BattleMetrics, твоя локальная зона).</div>
-    <h3 style="margin-top:14px">Топ серверов</h3>${srvRows || '<div class="note">нет данных</div>'}
-    <h3 style="margin-top:14px">Последние сессии</h3>${sessRows || '<div class="note">нет данных</div>'}`;
+    <div class="note" style="margin-top:0">Первые три сайта открывают этого игрока сразу по SteamID. RustBans и RustWho — страницы поиска, туда SteamID нужно вставить вручную. У бесплатных проверок бывают суточные лимиты.</div>
+    <div class="actions" style="margin-top:16px">${links.map((l) => `<a class="btn" href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.name)}</a>`).join("")}</div>`;
 }
 
 const fmtRub = (n) => (n == null ? "—" : n.toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + " ₽");
@@ -300,7 +355,7 @@ function refreshActivity() {
 function setTracked(v) {
   state.tracked = v;
   const b = $("#trackBtn");
-  if (b) b.textContent = state.tracked ? "■ Остановить следить" : "▶ Следить";
+  if (b) b.textContent = state.tracked ? "Остановить следить" : "Следить";
   if (state.tracked && !state.pollTimer) {
     state.pollTimer = setInterval(refreshActivity, 30_000);
   } else if (!state.tracked && state.pollTimer) {
@@ -339,7 +394,7 @@ function exportReport(p, inv, ach, act) {
   const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `rustcheck-${state.steamid}.json`;
+  a.download = `sltchecker-${state.steamid}.json`;
   a.click();
   URL.revokeObjectURL(a.href);
 }
@@ -381,10 +436,11 @@ async function load(sid) {
 
 function refreshTrackButtonState() {
   const b = $("#trackBtn");
-  if (b) b.textContent = state.tracked ? "■ Остановить следить" : "▶ Следить";
+  if (b) b.textContent = state.tracked ? "Остановить следить" : "Следить";
 }
 
 // ------------------------------------------------------------- init
 $("#searchForm").addEventListener("submit", (e) => { e.preventDefault(); searchCurrent(); });
-loadStatus();
+initTheme();
+renderFavs();
 loadRecent();
